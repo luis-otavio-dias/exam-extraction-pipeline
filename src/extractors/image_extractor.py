@@ -4,12 +4,15 @@ This module provides functionality to extract images from PDF files
 with configurable quality filters and question mapping.
 """
 
+import base64
+import io
 import logging
 import re
+from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 
-from fitz import Document
+from fitz import Document, Page
 from PIL import Image
 
 from config import CONFIG, ImageFilterConfig
@@ -153,3 +156,103 @@ class PDFImageExtractor:
             logger.exception("Error processing xref %d", xref)
 
         return None
+
+
+@dataclass
+class ImageInfo:
+    """Resultado da associação imagem-questão, com bytes prontos para gravar."""
+
+    xref: int
+    filename: str
+    ext: str
+    image_bytes: bytes
+    b64_data: str
+
+
+def associate_images_to_question_bbox(
+    page: Page,
+    question_bbox: tuple[float, float, float, float],
+    doc_image_counts: dict[int, int],
+    img_extractor: PDFImageExtractor,
+) -> list[ImageInfo]:
+    """
+    Associa imagens da pagina ao bbox da questao se seus centros (X, Y)
+    estao dentro da caixa e passam nos filtros de qualidade.
+    Retorna ImageInfo com bytes prontos para gravar.
+    """
+    qx0, qy0, qx1, qy1 = question_bbox
+    associated: list[ImageInfo] = []
+
+    for img_info in page.get_images(full=True):
+        xref = img_info[0]
+        rects = page.get_image_rects(xref)
+        if not rects:
+            continue
+
+        img_rect = rects[0]
+        img_center_y = (img_rect.y0 + img_rect.y1) / 2.0
+        img_center_x = (img_rect.x0 + img_rect.x1) / 2.0
+
+        if qy0 <= img_center_y <= qy1 and qx0 <= img_center_x <= qx1:
+            base_img = page.parent.extract_image(xref)
+            image_bytes = base_img["image"]
+            ext = base_img["ext"]
+            pil_img = Image.open(io.BytesIO(image_bytes))
+
+            if img_extractor.passes_filters(
+                pil_img, image_bytes, xref, doc_image_counts
+            ):
+                filename = f"img_xref_{xref}.{ext}"
+                b64_data = base64.b64encode(image_bytes).decode("utf-8")
+                associated.append(
+                    ImageInfo(
+                        xref=xref,
+                        filename=filename,
+                        ext=ext,
+                        image_bytes=image_bytes,
+                        b64_data=b64_data,
+                    )
+                )
+
+    return associated
+
+
+def build_images_b64(image_infos: list[ImageInfo]) -> list[dict]:
+    """Retorna dicts com filename e base64 sem gravar em disco."""
+    return [
+        {
+            "type": "base64",
+            "filename": info.filename,
+            "type_b64": "base64",
+            "data": info.b64_data,
+        }
+        for info in image_infos
+    ]
+
+
+def save_question_images(
+    output_dir: Path,
+    image_infos: list[ImageInfo],
+) -> list[dict]:
+    """
+    Grava cada ImageInfo em output_dir e retorna uma lista de dicts
+    com both file path (para o JSON) e base64 (para compat com convert.py).
+    """
+    output_dir.mkdir(parents=True, exist_ok=True)
+    result: list[dict] = []
+
+    for info in image_infos:
+        file_path = output_dir / info.filename
+        file_path.write_bytes(info.image_bytes)
+
+        result.append(
+            {
+                "type": "file",
+                "path": str(file_path.resolve()),
+                "filename": info.filename,
+                "type_b64": "base64",
+                "data": info.b64_data,
+            }
+        )
+
+    return result
