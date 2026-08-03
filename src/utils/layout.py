@@ -5,6 +5,7 @@ import fitz
 
 from utils.build_question_id import extract_question_number
 
+
 def _normalize_text(text: str) -> str:
     if not text:
         return ""
@@ -15,10 +16,12 @@ def _normalize_text(text: str) -> str:
     text = re.sub(r"\s+", "_", text)
     return re.sub(r"_+", "_", text).strip("_")
 
+
 ANCHOR_PATTERN = re.compile(
     r"^\s*quest[aã]o\s*n?[o°.]?\s*\d{1,3}\b",
     re.IGNORECASE,
 )
+
 
 def find_question_anchors(blocks: list[dict]) -> list[dict]:
     """
@@ -38,7 +41,9 @@ def find_question_anchors(blocks: list[dict]) -> list[dict]:
                 number = extract_question_number(text)
             except ValueError:
                 continue
-            anchors.append({"block": b, "text": text, "number": number, "bbox": b["bbox"]})
+            anchors.append(
+                {"block": b, "text": text, "number": number, "bbox": b["bbox"]}
+            )
 
     return anchors
 
@@ -63,7 +68,10 @@ def segment_questions(
     # Sort anchors by reading order
     sorted_anchors = sorted(
         anchors,
-        key=lambda a: (a["bbox"][0] >= mid_x if column_count == 2 else 0, a["bbox"][1]),
+        key=lambda a: (
+            a["bbox"][0] >= mid_x if column_count == 2 else 0,
+            a["bbox"][1],
+        ),
     )
 
     for idx, anchor in enumerate(sorted_anchors):
@@ -81,10 +89,12 @@ def segment_questions(
 
         # Find the next anchor in the SAME column
         next_anchor_y = page_height
-        for other_anchor in sorted_anchors[idx + 1:]:
+        for other_anchor in sorted_anchors[idx + 1 :]:
             o_x0, o_y0, o_x1, o_y1 = other_anchor["bbox"]
             o_center_x = (o_x0 + o_x1) / 2.0
-            other_is_right = o_center_x >= mid_x if column_count == 2 else False
+            other_is_right = (
+                o_center_x >= mid_x if column_count == 2 else False
+            )
             if other_is_right == is_right:
                 next_anchor_y = o_y0
                 break
@@ -103,11 +113,13 @@ def segment_questions(
                 if q_bbox[0] <= b_center_x < q_bbox[2]:
                     q_blocks.append(b)
 
-        questions.append({
-            "number": anchor["number"],
-            "bbox": q_bbox,
-            "blocks": q_blocks,
-        })
+        questions.append(
+            {
+                "number": anchor["number"],
+                "bbox": q_bbox,
+                "blocks": q_blocks,
+            }
+        )
 
     return questions
 
@@ -124,7 +136,9 @@ def detect_header_footer_bounds(
     """
     if doc.page_count < 3:
         rect = doc[0].rect
-        return rect.height * fallback_top_pct, rect.height * (1.0 - fallback_bottom_pct)
+        return rect.height * fallback_top_pct, rect.height * (
+            1.0 - fallback_bottom_pct
+        )
 
     page_height = doc[0].rect.height
     text_by_position: dict[str, list[float]] = {}
@@ -135,7 +149,9 @@ def detect_header_footer_bounds(
             if b.get("type") != 0:
                 continue
             text = "".join(
-                span["text"] for line in b.get("lines", []) for span in line.get("spans", [])
+                span["text"]
+                for line in b.get("lines", [])
+                for span in line.get("spans", [])
             ).strip()
             if not text:
                 continue
@@ -152,13 +168,23 @@ def detect_header_footer_bounds(
     top_candidates = [y for y in repeated_y if y < page_height * 0.2]
     bottom_candidates = [y for y in repeated_y if y > page_height * 0.8]
 
-    y_min = max(top_candidates) + 5 if top_candidates else page_height * fallback_top_pct
-    y_max = min(bottom_candidates) - 5 if bottom_candidates else page_height * (1.0 - fallback_bottom_pct)
+    y_min = (
+        max(top_candidates) + 5
+        if top_candidates
+        else page_height * fallback_top_pct
+    )
+    y_max = (
+        min(bottom_candidates) - 5
+        if bottom_candidates
+        else page_height * (1.0 - fallback_bottom_pct)
+    )
 
     return y_min, y_max
 
 
-def get_useful_page_blocks(page: fitz.Page, y_min: float, y_max: float) -> list[dict]:
+def get_useful_page_blocks(
+    page: fitz.Page, y_min: float, y_max: float
+) -> list[dict]:
     """
     Returns text/image blocks that are within the useful vertical bounds (y_min to y_max).
     Uses center Y for both bounds to avoid discarding valid blocks whose edges
@@ -184,7 +210,9 @@ def get_useful_page_blocks(page: fitz.Page, y_min: float, y_max: float) -> list[
     return result
 
 
-def detect_column_count(blocks: list[dict], page_width: float, min_density_ratio: float = 0.15) -> int:
+def detect_column_count(
+    blocks: list[dict], page_width: float, min_density_ratio: float = 0.15
+) -> int:
     """
     Decides if the page is single-column (1) or double-column (2) based on the text area
     ratio on the right half of the page. Blocks that span both halves (full-width)
@@ -221,7 +249,9 @@ def detect_column_count(blocks: list[dict], page_width: float, min_density_ratio
     return 2 if right_ratio >= min_density_ratio else 1
 
 
-def sort_blocks_by_reading_order(blocks: list[dict], page_width: float) -> list[dict]:
+def sort_blocks_by_reading_order(
+    blocks: list[dict], page_width: float
+) -> list[dict]:
     """
     Sorts blocks by natural reading order.
     For single-column, sorts strictly by Y.

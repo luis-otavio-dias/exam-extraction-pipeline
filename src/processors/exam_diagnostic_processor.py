@@ -14,7 +14,7 @@ from config import CONFIG
 from extractors.text_extractor import PDFTextExtractor
 from models.question import ExamProfile
 from prompts.loader import PromptLoader
-from utils.llm import load_google_generative_ai_model
+from utils.llm import load_llm
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +30,7 @@ class ExamDiagnosticProcessor:
         requests_per_minute: int | None = None,
         max_concurrent_requests: int | None = None,
     ) -> None:
-        self.llm: BaseChatModel = llm or load_google_generative_ai_model(
+        self.llm: BaseChatModel = llm or load_llm(
             model_name=CONFIG.llm.model_name,
             temperature=CONFIG.llm.temperature,
         )
@@ -97,7 +97,15 @@ class ExamDiagnosticProcessor:
                     response = await self.llm.ainvoke(prompt)
                     content = response.content
 
-                    if not isinstance(content, str):
+                    if isinstance(content, list):
+                        text_parts = []
+                        for block in content:
+                            if isinstance(block, dict) and "text" in block:
+                                text_parts.append(block["text"])
+                            elif isinstance(block, str):
+                                text_parts.append(block)
+                        content = "".join(text_parts)
+                    elif not isinstance(content, str):
                         content = str(content)
 
                     parsed = self.parser.invoke(content)
