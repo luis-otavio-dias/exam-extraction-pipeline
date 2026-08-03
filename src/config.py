@@ -7,6 +7,11 @@ making them easy to modify and maintain.
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
+
+from dotenv import load_dotenv
+
+load_dotenv()
 
 
 @dataclass
@@ -107,6 +112,20 @@ class APIConfig:
 
 
 @dataclass
+class PipelineConfig:
+    """Configuration for pipeline mode selection."""
+
+    mode: Literal["dla", "llm", "hybrid"] = "dla"
+    # "dla": DLA-first, LLM only as fallback for failed validations
+    # "llm": Current LLM-heavy behavior (all chunks sent to LLM)
+    # "hybrid": DLA-first, LLM enriches (area/topic classification)
+
+    def __post_init__(self) -> None:
+        """Override with environment variables if set."""
+        self.mode = os.getenv("PIPELINE_MODE", self.mode)
+
+
+@dataclass
 class AppConfig:
     """Main application configuration."""
 
@@ -115,6 +134,7 @@ class AppConfig:
     llm: LLMConfig = field(default_factory=LLMConfig)
     question: QuestionConfig = field(default_factory=QuestionConfig)
     api: APIConfig = field(default_factory=APIConfig)
+    pipeline: PipelineConfig = field(default_factory=PipelineConfig)
 
 
 # Global configuration instance
