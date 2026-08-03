@@ -3,6 +3,33 @@ import re
 import unicodedata
 
 
+def normalize_text(text: str) -> str:
+    if not text:
+        return ""
+    text = unicodedata.normalize("NFD", text)
+    text = text.encode("ascii", "ignore").decode("utf-8").lower()
+    text = re.sub(r"[--\-]", "_", text)
+    text = re.sub(r"[^a-z0-9_ ]", "", text)
+    text = re.sub(r"\s+", "_", text)
+    return re.sub(r"_+", "_", text).strip("_")
+
+
+def compact_variant(variant: str) -> str:
+    if not variant:
+        return ""
+    v = normalize_text(variant)
+    patterns = [
+        (r"(\d+)o?_dia", r"d"),
+        (r"(\d+)a?_fase", r"f"),
+        (r"tipo_(\w+)", r"t"),
+        (r"caderno_\d+(\w+)", r""),
+        (r"caderno_(\w+)", r""),
+    ]
+    for pattern, replacement in patterns:
+        v = re.sub(pattern, replacement, v)
+    return re.sub(r"_+", "_", v).strip("_")
+
+
 def _normalize_text(text: str) -> str:
     """
     Remove acentos, converte para lowercase,
