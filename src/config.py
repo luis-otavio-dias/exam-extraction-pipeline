@@ -7,7 +7,7 @@ making them easy to modify and maintain.
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from dotenv import load_dotenv
 
@@ -122,7 +122,10 @@ class PipelineConfig:
 
     def __post_init__(self) -> None:
         """Override with environment variables if set."""
-        self.mode = os.getenv("PIPELINE_MODE", self.mode)
+        self.mode = cast(
+            "Literal['dla', 'llm', 'hybrid']",
+            os.getenv("PIPELINE_MODE", "llm"),
+        )
 
 
 @dataclass

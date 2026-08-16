@@ -48,9 +48,9 @@ def load_llm(
         return ChatOpenAI(
             model=model_name, temperature=temperature, base_url=base_url
         )
-    if "nvidia" in model_lower:
-        return ChatNVIDIA(model=model_name, temperature=temperature)
-    return ChatOllama(model=model_name, temperature=temperature)
+    if "llama" in model_lower:
+        return ChatOllama(model=model_name, temperature=temperature)
+    return ChatNVIDIA(model=model_name, temperature=temperature)
 
 
 def load_google_generative_ai_model(
@@ -107,7 +107,8 @@ def load_azure_openai_model(
 ) -> AzureChatOpenAI:
     """Initialize and return an AzureChatOpenAI language model.
 
-    Reads ``AZURE_OPENAI_ENDPOINT`` and ``AZURE_OPENAI_API_KEY`` from
+    Reads ``AZURE_OPENAI_ENDPOINT``, ``AZURE_OPENAI_API_KEY``, and
+    ``OPENAI_API_VERSION`` / ``AZURE_OPENAI_API_VERSION`` from
     environment variables.
 
     Args:
@@ -120,10 +121,15 @@ def load_azure_openai_model(
 
     azure_endpoint = os.getenv("AZURE_OPENAI_ENDPOINT", "")
     api_key = os.getenv("AZURE_OPENAI_API_KEY", "")
+    api_version = os.getenv(
+        "AZURE_OPENAI_API_VERSION",
+        os.getenv("OPENAI_API_VERSION", "2024-02-01"),
+    )
 
     return AzureChatOpenAI(
         azure_deployment=model_name,
         azure_endpoint=azure_endpoint,
         api_key=SecretStr(api_key),
+        api_version=api_version,
         temperature=temperature,
     )

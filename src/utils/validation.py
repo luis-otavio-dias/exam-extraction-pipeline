@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+
 import time
-from typing import Any, Callable
 
 from models.question import Question, QuestionOption
 
@@ -82,7 +87,9 @@ def validate_or_fallback_llm(
                     return llm_callback.process_single_chunk(raw_chunk)
                 return llm_callback(raw_chunk)
             except Exception as llm_err:
-                return _mark_needs_review(parsed_data, [str(err), str(llm_err)])
+                return _mark_needs_review(
+                    parsed_data, [str(err), str(llm_err)]
+                )
         return _mark_needs_review(parsed_data, [str(err)])
 
 
@@ -118,8 +125,8 @@ class LLMStub:
             question="QUESTÃO RECOVERED",
             statement="Enunciado recuperado pelo stub LLM.",
             options=[
-                QuestionOption(label=l, text=f"alternativa {l}")
-                for l in ["A", "B", "C", "D", "E"]
+                QuestionOption(label=char, text=f"alternativa {char}")
+                for char in ["A", "B", "C", "D", "E"]
             ],
             correct_option="A",
         )

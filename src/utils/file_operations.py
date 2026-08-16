@@ -8,6 +8,22 @@ import json
 from pathlib import Path
 from typing import Any
 
+import anyio
+
+
+async def verify_dir(path: Path) -> bool:
+    """Asynchronously verify that a directory exists.
+
+    Args:
+        path: Path to the directory to verify
+
+    Returns:
+        True if the directory exists, False otherwise
+    """
+    str_path = str(path)
+
+    return bool(await anyio.Path(str_path).exists())
+
 
 async def async_read_text(path: Path, encoding: str = "utf-8") -> str:
     """Asynchronously read text from a file.
