@@ -70,6 +70,7 @@ def apply_answer_key(
         q_num = _extract_number(question.question)
         if q_num and q_num in answer_map:
             question.correct_option = answer_map[q_num]
+            question.correct_option_source = "answer_key"
             updated += 1
 
     return updated

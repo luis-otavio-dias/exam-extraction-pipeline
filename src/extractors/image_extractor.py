@@ -160,7 +160,10 @@ class PDFImageExtractor:
 
 @dataclass
 class ImageInfo:
-    """Resultado da associação imagem-questão, com bytes prontos para gravar."""
+    """
+    Represents an image associated with a question, with bytes ready to be
+    written.
+    """
 
     xref: int
     filename: str
@@ -176,9 +179,9 @@ def associate_images_to_question_bbox(
     img_extractor: PDFImageExtractor,
 ) -> list[ImageInfo]:
     """
-    Associa imagens da pagina ao bbox da questao se seus centros (X, Y)
-    estao dentro da caixa e passam nos filtros de qualidade.
-    Retorna ImageInfo com bytes prontos para gravar.
+    Associate images from the page to the question bounding box if their
+    centers (X, Y) are within the box and pass the quality filters.
+    Returns ImageInfo with bytes ready to be written.
     """
     qx0, qy0, qx1, qy1 = question_bbox
     associated: list[ImageInfo] = []
@@ -218,7 +221,9 @@ def associate_images_to_question_bbox(
 
 
 def build_images_b64(image_infos: list[ImageInfo]) -> list[dict]:
-    """Retorna dicts com filename e base64 sem gravar em disco."""
+    """
+    Convert ImageInfo to base64 dict for JSON output.
+    """
     return [
         {
             "type": "base64",
@@ -235,8 +240,9 @@ def save_question_images(
     image_infos: list[ImageInfo],
 ) -> list[dict]:
     """
-    Grava cada ImageInfo em output_dir e retorna uma lista de dicts
-    com both file path (para o JSON) e base64 (para compat com convert.py).
+    Write each ImageInfo to output_dir and return a list of dicts
+    with both file path (for JSON) and base64
+    (for compatibility with convert.py).
     """
     output_dir.mkdir(parents=True, exist_ok=True)
     result: list[dict] = []

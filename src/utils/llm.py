@@ -35,7 +35,10 @@ def load_llm(
         return load_azure_openai_model(deployment, temperature=temperature)
     if "gemini" in model_lower:
         return ChatGoogleGenerativeAI(
-            model=model_name, temperature=temperature
+            model=model_name,
+            temperature=temperature,
+            thinking_budget=0,
+            include_thoughts=False,
         )
     if "deepseek" in model_lower or "gpt" in model_lower:
         # Fallback to OpenAI compatible endpoint (e.g. OpenRouter)
@@ -46,11 +49,21 @@ def load_llm(
             else None
         )
         return ChatOpenAI(
-            model=model_name, temperature=temperature, base_url=base_url
+            model=model_name,
+            temperature=temperature,
+            base_url=base_url,
+            reasoning_effort="none",
+            extra_body={"chat_template_kwargs": {"thinking": False}},
         )
     if "llama" in model_lower:
-        return ChatOllama(model=model_name, temperature=temperature)
-    return ChatNVIDIA(model=model_name, temperature=temperature)
+        return ChatOllama(
+            model=model_name, temperature=temperature, reasoning=False
+        )
+    return ChatNVIDIA(
+        model=model_name,
+        temperature=temperature,
+        model_kwargs={"chat_template_kwargs": {"thinking": False}},
+    )
 
 
 def load_google_generative_ai_model(
@@ -66,7 +79,12 @@ def load_google_generative_ai_model(
     Returns:
         Instance of the configured language model
     """
-    return ChatGoogleGenerativeAI(model=model_name, temperature=temperature)
+    return ChatGoogleGenerativeAI(
+        model=model_name,
+        temperature=temperature,
+        thinking_budget=0,
+        include_thoughts=False,
+    )
 
 
 def load_ollama_model(
@@ -82,7 +100,9 @@ def load_ollama_model(
     Returns:
         Instance of the configured language model
     """
-    return ChatOllama(model=model_name, temperature=temperature)
+    return ChatOllama(
+        model=model_name, temperature=temperature, reasoning=False
+    )
 
 
 def load_nvidia_model(
@@ -98,7 +118,11 @@ def load_nvidia_model(
     Returns:
         Instance of the configured language model
     """
-    return ChatNVIDIA(model=model_name, temperature=temperature)
+    return ChatNVIDIA(
+        model=model_name,
+        temperature=temperature,
+        model_kwargs={"chat_template_kwargs": {"thinking": False}},
+    )
 
 
 def load_azure_openai_model(
@@ -132,4 +156,6 @@ def load_azure_openai_model(
         api_key=SecretStr(api_key),
         api_version=api_version,
         temperature=temperature,
+        reasoning_effort="none",
+        extra_body={"chat_template_kwargs": {"thinking": False}},
     )

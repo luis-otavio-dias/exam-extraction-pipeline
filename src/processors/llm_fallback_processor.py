@@ -7,6 +7,7 @@ recovery on the specific failed chunk.
 """
 
 import asyncio
+import concurrent.futures
 import logging
 
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -68,8 +69,6 @@ class LLMFallbackProcessor:
             loop = None
 
         if loop and loop.is_running():
-            import concurrent.futures
-
             with concurrent.futures.ThreadPoolExecutor() as pool:
                 future = pool.submit(
                     asyncio.run, self._async_process(raw_chunk)

@@ -1,18 +1,19 @@
-"""Extrator deterministico v2 — integra utils das issues 01-04.
+"""Spatial exam extractor module.
 
-Backend: PyMuPDF (fitz) puro. Sem OCR/Docling.
-Saida: modelo `Exam` Pydantic validado.
+This module provides functionality to extract the spatial layout of exam
+questions from PDF files.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from langchain_core.language_models import BaseChatModel
-
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+
+    from langchain_core.language_models import BaseChatModel
+
 
 import re
 
@@ -23,7 +24,7 @@ from extractors.image_extractor import (
     associate_images_to_question_bbox,
     save_question_images,
 )
-from models.question import (
+from models import (
     Exam,
     ExamProfile,
     Question,
@@ -50,7 +51,7 @@ AVG_COLUMNS_THRESHOLD = 1.5
 
 
 class SpatialExamExtractor:
-    """Extrai questoes deterministicamente via analise espacial fitz."""
+    """Extract questions deterministically via spatial fitz analysis."""
 
     def __init__(
         self,
@@ -61,7 +62,7 @@ class SpatialExamExtractor:
 
     @staticmethod
     def _block_text(block: dict) -> str:
-        """Concatena spans de um block fitz num texto unico."""
+        """Concatenate spans of a fitz block into a single text string."""
         return "".join(
             span["text"]
             for line in block.get("lines", [])
@@ -69,7 +70,7 @@ class SpatialExamExtractor:
         ).strip()
 
     def _extract_exam_metadata(self, doc: fitz.Document) -> dict:
-        """Varre texto do PDF para extrair metadados básicos do exame."""
+        """Extract basic exam metadata from the PDF text."""
         metadata: dict = {}
         full_text = ""
         for page in doc:
@@ -77,7 +78,6 @@ class SpatialExamExtractor:
             if isinstance(text, str):
                 full_text += text
 
-        # Ano do exame: procura por ENEM2024 ou ano isolado
         year_match = re.search(r"ENEM(\d{4})", full_text)
         if year_match:
             metadata["exam_year"] = int(year_match.group(1))
@@ -86,7 +86,6 @@ class SpatialExamExtractor:
             if year_match:
                 metadata["exam_year"] = int(year_match.group(1))
 
-        # Nome do exame: procura por headers conhecidos
         name_match = re.search(
             r"(VESTIBULAR\s+\w+|ENEM|FUVEST|UNICAMP|UNESP|VUNESP)",
             full_text,
@@ -104,16 +103,16 @@ class SpatialExamExtractor:
         answer_key_text: str | None = None,
         exam_profile: ExamProfile | None = None,
     ) -> Exam:
-        """Extrai questoes deterministicamente via analise espacial fitz.
+        """Extract the spatial layout of exam questions from a PDF file.
 
         Args:
-            pdf_path: Caminho para o PDF do exame.
-            output_dir: Diretório onde salvar imagens (ou None).
-            answer_key_text: Texto do gabarito (ou None).
-            exam_profile: Metadados diagnosticados por LLM (modo hybrid).
-                Quando fornecido, faz merge com os metadados determinísticos
-                e usa exam_type para validar as questões. Quando None,
-                usa apenas metadados extraídos do PDF.
+            pdf_path: Path to the PDF file.
+            output_dir: Directory to save question images (or None).
+            answer_key_text: Text of the answer key (or None).
+            exam_profile: Diagnostic LLM profile (hybrid mode).
+                When provided, merges with the deterministic metadata
+                and uses exam_type to validate questions. When None,
+                uses only metadata extracted from the PDF.
         """
         doc = fitz.open(pdf_path)
 
@@ -178,7 +177,6 @@ class SpatialExamExtractor:
                 global_number = len(questions) + 1
                 pdf_number = seg.get("number", global_number)
 
-                # Precedência: LLM (exam_profile) -> determinístico (exam_metadata dict) -> defaults
                 if exam_profile is not None:
                     name_base = (
                         exam_profile.exam_name_base
@@ -280,11 +278,12 @@ def _merge_exam_profile(
     total_questions: int,
     exam_style: str,
 ) -> ExamProfile:
-    """Merge determinístico + LLM-diagnosticado em um ExamProfile.
+    """Merge the deterministic and LLM-based exam profile into a single
+    ExamProfile.
 
-    Campos do LLM têm prioridade quando não são o default do Pydantic
-    (ex: exam_name_base != "unknown"). total_questions e exam_style
-    são sempre determinísticos (derivados da análise espacial real).
+    Fields from the LLM profile take precedence over the default values
+    (ex: exam_name_base != "unknown"). total_questions and exam_style
+    are always deterministic (derived from the spatial analysis).
     """
     profile_data: dict = {}
 
