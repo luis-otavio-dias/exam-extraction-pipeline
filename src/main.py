@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 
 from api.routes import router as api_router
 from config import CONFIG
-from models.question import ProcessingResponse
+from models import ProcessingResponse
 
 logging.basicConfig(
     level=logging.INFO,

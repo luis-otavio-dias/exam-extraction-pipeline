@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from config import CONFIG
 from extractors.text_extractor import PDFTextExtractor
-from models.question import ExamProfile
+from models.exam import ExamProfile
 from prompts.loader import PromptLoader
 from utils.llm import load_llm
 

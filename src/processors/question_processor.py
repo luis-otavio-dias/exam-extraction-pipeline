@@ -9,7 +9,7 @@ from langchain_core.output_parsers import JsonOutputParser
 from pydantic import ValidationError
 
 from config import CONFIG
-from models.question import ExamProfile, Question
+from models import ExamProfile, Question
 from prompts.loader import PromptLoader
 from utils.build_question_id import build_question_id, extract_question_number
 from utils.llm import load_llm

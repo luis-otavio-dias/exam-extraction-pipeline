@@ -5,7 +5,7 @@ import logging
 import mimetypes
 from pathlib import Path
 
-from models.question import (
+from models import (
     Exam,
     ExamResponse,
     ImagePayload,

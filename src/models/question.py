@@ -4,13 +4,56 @@ This module defines the data models used throughout the application,
 providing type safety, validation, and IDE support.
 """
 
-from typing import Any, Literal
+import unicodedata
+from enum import StrEnum
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class Areas(StrEnum):
+    """Supported areas for questions."""
+
+    LINGUAGENS = "Linguagens"
+    CIENCIAS_HUMANAS = "Ciências Humanas"
+    CIENCIAS_NATUREZA = "Ciências da Natureza"
+    MATEMATICA = "Matemática"
+
+
+class Languages(StrEnum):
+    """Supported languages for questions."""
+
+    LINGUA_PORTUGUESA = "Língua Portuguesa"
+    INGLES = "Inglês"
+    ESPANHOL = "Espanhol"
+
+
+def _normalize(value: str) -> str:
+    """Remove accents, strip whitespace and lowercase."""
+    return (
+        unicodedata.normalize("NFKD", value)
+        .encode("ascii", "ignore")
+        .decode()
+        .strip()
+        .lower()
+    )
+
+
+def _match_enum(value: str, enum_cls: type[StrEnum]) -> StrEnum | str:
+    """Match ``value`` to an enum member after normalization.
+
+    Returns the enum member on match; otherwise returns the original
+    value so that Pydantic raises a clear validation error.
+    """
+    norm = _normalize(value)
+    for member in enum_cls:
+        if _normalize(member.value) == norm:
+            return member
+    return value
 
 
 class QuestionOption(BaseModel):
-    """Model for question answer options."""
+    """Question answer options."""
 
     label: str = Field(
         ..., pattern=r"^[A-E]$", description="Option label (A-E)"
@@ -18,10 +61,43 @@ class QuestionOption(BaseModel):
     text: str = Field(..., description="Full text of the option")
 
 
+class QuestionMetadata(BaseModel):
+    """Question metadata (area, topic, language)."""
+
+    area: Areas | None = Field(
+        default=None,
+        description="Question area (e.g., 'Linguagens')",
+    )
+    topic: str | None = Field(
+        default=None, description="Question topic (e.g., 'Álgebra')"
+    )
+    language: Languages | None = Field(
+        default=None,
+        description="Question language (e.g., 'Língua Portuguesa')",
+    )
+
+    @field_validator("area", mode="before")
+    @classmethod
+    def normalize_area(cls, v: str | None) -> Areas | str | None:
+        """Normalize area value to match the Areas enum."""
+        if v is None or isinstance(v, Areas):
+            return v
+        return _match_enum(v, Areas)
+
+    @field_validator("language", mode="before")
+    @classmethod
+    def normalize_language(cls, v: str | None) -> Languages | str | None:
+        """Normalize language value to match the Languages enum."""
+        if v is None or isinstance(v, Languages):
+            return v
+        return _match_enum(v, Languages)
+
+
 class Question(BaseModel):
     """Model for a single exam question.
 
     Attributes:
+        question_id: Unique identifier for the question
         question: Question identifier (e.g., "QUESTÃO 01")
         image: Whether the question includes images
         images: List of image file paths associated with this question
@@ -30,6 +106,7 @@ class Question(BaseModel):
         statement: The actual question statement
         options: Answer options A-E
         correct_option: The correct answer (A-E)
+        metadata: Question metadata (area, topic, language)
     """
 
     model_config = ConfigDict(
@@ -50,9 +127,11 @@ class Question(BaseModel):
                     {"label": "E", "text": "Opção E"},
                 ],
                 "correct_option": "C",
+                "correct_option_source": "answer_key",
                 "metadata": {
                     "area": "Ciências Humanas",
                     "topic": "História",
+                    "language": "Língua Portuguesa",
                 },
             }
         }
@@ -65,7 +144,7 @@ class Question(BaseModel):
     passage_text: str = Field(default="", description="Question passage text")
     sources: list[str] = Field(
         default_factory=list,
-        max_length=10,
+        max_length=5,
         description="Source URLs or references",
     )
     image: bool = Field(default=False, description="Has images")
@@ -74,156 +153,47 @@ class Question(BaseModel):
     )
     statement: str = Field(..., description="Question statement")
     options: list[QuestionOption] = Field(..., description="Answer options")
-    correct_option: str = Field(
-        ..., pattern=r"^[A-E]$", description="Correct answer label (A-E)"
+    correct_option: str | None = Field(
+        default=None,
+        pattern=r"^[A-E]$",
+        description="Correct answer label (A-E)",
     )
-    metadata: dict[str, Any] = Field(
-        default_factory=dict,
-        description="Additional question metadata (area, topic, etc.)",
+    correct_option_source: Literal["answer_key", "llm_inference"] | None = (
+        Field(
+            default=None,
+            description="Origin of the correct_option value",
+        )
     )
-
-
-class ExamProfile(BaseModel):
-    """Model for diagnostic analysis results of an exam PDF."""
-
-    model_config = ConfigDict(
-        json_schema_extra={
-            "example": {
-                "exam_name_base": "Exame Nacional do Ensino Médio",
-                "exam_name_sigle": "ENEM",
-                "exam_variant": "2024 - 1º Dia - Caderno Azul",
-                "exam_year": 2024,
-                "exam_type": "multiple_choice",
-                "exam_style": "enem",
-                "answer_key_location": "separate_document",
-                "total_questions": 95,
-            },
-        }
-    )
-
-    exam_name_base: str = Field(
-        default="unknown",
-        description="Official full institutional name of the exam",
-    )
-    exam_name_sigle: str = Field(
-        default="unknown",
-        description="Common acronym or short name of the exam or institution",
-    )
-    exam_variant: str = Field(
-        default="unknown",
-        description=(
-            "Specific variant or edition of the exam"
-            " (e.g., '2024 - 1º Dia - Caderno Azul')"
-        ),
-    )
-    exam_year: int = Field(
-        default=0, description="Year the exam was administered"
-    )
-    exam_style: Literal[
-        "enem_like", "vestibular", "concurso", "internal_exam", "unknown"
-    ] = Field(default="unknown", description="Style of the exam")
-    exam_type: Literal["multiple_choice", "open_ended", "mixed", "unknown"] = (
-        Field(default="unknown", description="Type of the exam")
-    )
-    answer_key_location: Literal[
-        "same_document", "separate_document", "not_found"
-    ] = Field(default="not_found", description="Where the answer key is")
-    total_questions: int = Field(
-        default=0, description="Estimated total number of questions"
+    metadata: QuestionMetadata | None = Field(
+        default=None,
+        description="Question metadata (area, topic, language)",
     )
 
 
-class Exam(BaseModel):
-    """Model for complete exam data.
-
-    Attributes:
-        questions: List of all questions in the exam
-        metadata: Additional metadata about the exam
+class QuestionEnrichment(BaseModel):
+    """Model for enriching a question with metadata and
+    optional correct option.
     """
 
-    model_config = ConfigDict(
-        json_schema_extra={
-            "example": {
-                "metadata": {
-                    "exam_name_base": "Exame Nacional do Ensino Médio",
-                    "exam_name_sigle": "ENEM",
-                    "exam_variant": "2024 - 1º Dia - Caderno Azul",
-                    "exam_year": 2024,
-                    "exam_type": "multiple_choice",
-                    "exam_style": "enem",
-                    "answer_key_location": "separate_document",
-                    "total_questions": 95,
-                },
-                "questions": [
-                    {
-                        "question_id": "enem_2024_d1_azul_q01_ab13c122",
-                        "question": "QUESTÃO 01",
-                        "passage_text": "",
-                        "sources": ["http://example.com"],
-                        "image": True,
-                        "images": ["QUESTÃO 01_img123.jpeg"],
-                        "statement": "Qual é a resposta correta?",
-                        "options": [
-                            {"label": "A", "text": "Opção A"},
-                            {"label": "B", "text": "Opção B"},
-                            {"label": "C", "text": "Opção C"},
-                            {"label": "D", "text": "Opção D"},
-                            {"label": "E", "text": "Opção E"},
-                        ],
-                        "correct_option": "C",
-                        "metadata": {
-                            "area": "Ciências Humanas",
-                            "topic": "História",
-                        },
-                    }
-                ],
-            }
-        }
+    question_id: str = Field(
+        ..., description="Unique identifier for the question"
     )
-
-    metadata: ExamProfile = Field(
-        default_factory=ExamProfile, description="Exam profile metadata"
+    metadata: QuestionMetadata = Field(
+        ..., description="Question metadata (area, topic, language)"
     )
-    questions: list[Question] = Field(..., description="List of questions")
-
-
-class ImagePayload(BaseModel):
-    """Base64-encoded image payload for API responses."""
-
-    filename: str = Field(..., description="Original image filename")
-    content_base64: str = Field(
-        ..., description="Base64-encoded image content"
-    )
-    mime_type: str = Field(
-        default="image/jpeg", description="MIME type of the image"
+    correct_option: str | None = Field(
+        default=None,
+        pattern=r"^[A-E]$",
+        description=(
+            "Correct answer label (A-E), "
+            "only when the answer key was not provided"
+        ),
     )
 
 
-class QuestionResponse(BaseModel):
-    """API response model for a question, with inline base64 images."""
+class QuestionBatchEnrichment(BaseModel):
+    """Batched LLM enrichment output, correlated by question_id."""
 
-    question_id: str = Field(default="")
-    question: str
-    passage_text: str = Field(default="")
-    sources: list[str] = Field(default_factory=list, max_length=10)
-    image: bool = Field(default=False)
-    images: list[ImagePayload] = Field(default_factory=list)
-    statement: str
-    options: list[QuestionOption] = Field(default_factory=list)
-    correct_option: str = Field(..., pattern=r"^[A-E]$")
-    metadata: dict[str, Any] = Field(default_factory=dict)
-
-
-class ExamResponse(BaseModel):
-    """API response model for a complete exam with base64 images."""
-
-    metadata: ExamProfile = Field(default_factory=ExamProfile)
-    questions: list[QuestionResponse] = Field(default_factory=list)
-
-
-class ProcessingResponse(BaseModel):
-    """Standard API response envelope."""
-
-    status: str
-    data: Exam | ExamResponse | None = None
-    error_message: str | None = None
+    questions: list[QuestionEnrichment] = Field(
+        ..., description="List of questions to enrich"
+    )
