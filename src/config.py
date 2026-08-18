@@ -63,6 +63,7 @@ class LLMConfig:
     requests_per_minute: int = 50
     max_retries: int = 3
     retry_base_delay: float = 2.0
+    enrichment_batch_size: int = 5
 
     def __post_init__(self) -> None:
         """Override with environment variables if set."""
@@ -79,6 +80,10 @@ class LLMConfig:
         self.max_retries = int(env_retries)
         env_delay = os.getenv("LLM_RETRY_BASE_DELAY", self.retry_base_delay)
         self.retry_base_delay = float(env_delay)
+        env_batch = os.getenv(
+            "ENRICHMENT_BATCH_SIZE", self.enrichment_batch_size
+        )
+        self.enrichment_batch_size = int(env_batch)
 
 
 @dataclass
