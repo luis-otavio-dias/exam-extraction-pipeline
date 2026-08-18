@@ -6,8 +6,9 @@ from config import CONFIG
 from extractors.exam_extractor import ExamExtractor
 from extractors.spatial_extractor import SpatialExamExtractor
 from extractors.text_extractor import PDFTextExtractor
-from models.question import Exam
+from models import Exam
 from processors import (
+    EnrichmentProcessor,
     ExamDiagnosticProcessor,
     QuestionProcessor,
     TextProcessor,
@@ -208,18 +209,18 @@ async def _run_hybrid_pipeline(
     output_path: Path | None,
 ) -> Exam:
     """
-    Pipeline hybrid: diagnóstico LLM -> DLA + fallback ->
-    (enriquecimento posterior).
+    Hybrid pipeline:
+    LLM diagnostic -> DLA + fallback -> (posterior) LLM enrichment.
 
-    Fluxo:
-      1. Diagnóstico do exame via LLM (ExamDiagnosticProcessor -> ExamProfile).
-      2. Extração determinística via DLA (SpatialExamExtractor), usando o
-         ExamProfile diagnosticado para:
-         - guiar validate_or_fallback_llm com exam_type real;
-         - mergir com metadados determinísticos no Exam final.
-      3. Aplicação do gabarito.
-      4. (Posterior) Enriquecimento batch LLM: classificação area/topic
-         escrita em question.metadata.
+    Flow:
+      1. LLM diagnostic (ExamDiagnosticProcessor -> ExamProfile).
+      2. Deterministic extraction via DLA (SpatialExamExtractor), using the
+         ExamProfile diagnosticado for:
+         - guiding validate_or_fallback_llm with the real exam_type;
+         - merging with deterministic metadata in the final Exam.
+      3. Application of answer key.
+      4. (Posterior) LLM enrichment: batch classification of area/topic
+         written in question.metadata.
     """
 
     # 1. Exam diagnosis (LLM)
@@ -273,9 +274,13 @@ async def _run_hybrid_pipeline(
                 len(exam.questions),
             )
 
-    # 6. Enrich with LLM classification (hybrid mode) — POSTERIOR
-    # TODO: implementar enriquecimento batch LLM (area/topic -> question.metadata)
-    logger.info("Hybrid mode: LLM enrichment not yet implemented.")
+    # 6. Enrich with LLM classification (hybrid mode)
+    logger.info("Enriching questions with LLM classification...")
+    enrichment_processor = EnrichmentProcessor()
+    exam.questions = await enrichment_processor.enrich(
+        questions=exam.questions,
+        has_answer_key=answer_key_pdf_path is not None,
+    )
 
     # 7. Save output
     if output_path is not None:
