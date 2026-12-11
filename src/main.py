@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 
 from api.routes import router as api_router
 from config import CONFIG
-from models.question import ProcessingResponse
+from models import ProcessingResponse
 
 logging.basicConfig(
     level=logging.INFO,
@@ -37,7 +37,7 @@ app.add_middleware(
 async def _unhandled_exception_handler(
     _request: Request, exc: Exception
 ) -> JSONResponse:
-    logger.exception("Unhandled exception")
+    logger.error("Unhandled exception", exc_info=exc)
     body = ProcessingResponse(
         status="error",
         error_message=str(exc),
@@ -56,7 +56,7 @@ def health_check() -> dict[str, str]:
     return {"status": "ok", "service": "exam-extraction-api"}
 
 
-# if __name__ == "__main__":
-#     import uvicorn
+if __name__ == "__main__":
+    import uvicorn
 
-#     uvicorn.run("src.main:app", host="0.0.0.0", port=8001, reload=True)
+    uvicorn.run("main:app", host="0.0.0.0", port=8001, reload=True)  # noqa: S104

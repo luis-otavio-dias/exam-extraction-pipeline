@@ -7,6 +7,7 @@ requires-python = ">=3.13"
 dependencies = [
     "aiolimiter>=1.1.0",
     "certifi>=2025.11.12",
+    "dotenv>=0.9.9",
     "fastapi[standard]>=0.133.0",
     "json-repair>=0.53.0",
     "langchain>=1.0.2",
@@ -23,6 +24,7 @@ dependencies = [
     "python-dotenv>=1.1.0",
     "python-multipart>=0.0.22",
     "rich>=14.2.0",
+    "ruff>=0.16.3",
     "uvicorn>=0.41.0",
 ]
 
@@ -38,7 +40,7 @@ exclude = [".venv"]
 [tool.ruff.lint]
 select = ["ALL"]
 ignore = [
-  "T201",   # Checks for print statements, 
+  "T201",   # Checks for print statements,
   "COM812", # Checks for the absence of trailing commas.
   "INP001", # Checks for packages that are missing an __init__.py file.
   "D",      # All pydocstyle (D)
@@ -46,6 +48,7 @@ ignore = [
   "ERA001", # Checks for commented-out Python code.
   "A004",   # Shadowing Python Builtin
   "BLE001", # Checks for use of the 'blessings' package.
+  "CPY001", # Checks for use of the 'copy' package.
 ]
 
 [tool.ruff.lint.per-file-ignores]

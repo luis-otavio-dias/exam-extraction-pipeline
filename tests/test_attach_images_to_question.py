@@ -1,9 +1,11 @@
+from langchain_core.language_models.fake_chat_models import FakeListChatModel
+
 from models.question import Question, QuestionOption
 from processors.question_processor import QuestionProcessor
 
 
 def test_attach_images_to_question() -> None:
-    processor = QuestionProcessor()
+    processor = QuestionProcessor(llm=FakeListChatModel(responses=["unused"]))
 
     options: list[QuestionOption] = [
         QuestionOption(label="A", text="Option A"),

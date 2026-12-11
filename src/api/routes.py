@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
 from api.dependencies import verify_api_key
 from config import CONFIG
-from models.question import ExamResponse, ProcessingResponse
+from models import ExamResponse, ProcessingResponse
 from pipeline import run_pipeline
 from utils.image_encoding import build_exam_response
 
@@ -109,6 +109,7 @@ async def pipeline_settings() -> dict[str, dict]:
         "api": {
             "allowed_origins": CONFIG.api.allowed_origins,
         },
+        "pipeline": {"mode": CONFIG.pipeline.mode},
         "llm": {
             "model_name": CONFIG.llm.model_name,
             "temperature": CONFIG.llm.temperature,

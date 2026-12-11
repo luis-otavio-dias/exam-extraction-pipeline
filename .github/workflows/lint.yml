@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "latest"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: uv sync --all-extras --dev
+
+      # --no-fix: o pyproject usa fix = true; sem esta flag o CI corrigiria
+      # os erros no runner e passaria sem acusá-los.
+      - name: Run Ruff (Lint)
+        run: uv run ruff check --no-fix .
+
+      - name: Run Ruff (Format check)
+        run: uv run ruff format --check .
+
+      # test_diagnostic_returns_profile chama um LLM real e lê PDFs de data/,
+      # que não está no repositório; roda só localmente.
+      - name: Run tests
+        run: uv run pytest --ignore=tests/test_diagnostic_returns_profile.py
