@@ -116,7 +116,7 @@ async def _run_llm_pipeline(
 
     logger.info("Structuring questions using LLM...")
     structured_questions = await question_processor.structure_questions(
-        "structure_questions/v4.md",
+        "structure_questions/v5.md",
         question_chunks,
         answer_key_text,
         exam_metadata,
@@ -250,7 +250,8 @@ async def _run_hybrid_pipeline(
     logger.info("Initializing LLM fallback processor...")
     fallback = LLMFallbackProcessor()
 
-    # 4. Run spatial extraction (deterministic + fallback), passing exam_metadata
+    # 4. Run spatial extraction (deterministic + fallback),
+    #    passing exam_metadata
     logger.info("Running spatial DLA extraction...")
     spatial_extractor = SpatialExamExtractor(
         llm_fallback_callback=fallback,

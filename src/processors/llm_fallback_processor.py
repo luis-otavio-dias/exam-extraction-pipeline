@@ -34,7 +34,7 @@ class LLMFallbackProcessor:
     def __init__(
         self,
         llm: BaseChatModel | None = None,
-        prompt_path: str = "structure_questions/v4.md",
+        prompt_path: str = "structure_questions/v5.md",
     ) -> None:
         self.llm = llm or load_llm(
             model_name=CONFIG.llm.model_name,
