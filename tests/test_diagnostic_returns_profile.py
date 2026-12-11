@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from models.question import ExamProfile
+from models.exam import ExamProfile
 from processors.exam_diagnostic_processor import ExamDiagnosticProcessor
 
 
