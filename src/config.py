@@ -4,6 +4,7 @@ This module centralizes all configuration constants and settings,
 making them easy to modify and maintain.
 """
 
+import math
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,6 +13,21 @@ from typing import Literal, cast
 from dotenv import load_dotenv
 
 load_dotenv()
+
+LLMProvider = Literal[
+    "auto",
+    "google",
+    "nvidia",
+    "ollama",
+    "openai",
+    "azure",
+    "openai_compatible",
+]
+
+
+class InvalidLLMConfigError(ValueError):
+    def __init__(self, field_name: str, requirement: str) -> None:
+        super().__init__(f"{field_name} {requirement}")
 
 
 @dataclass
@@ -58,16 +74,39 @@ class LLMConfig:
     """Configuration for Large Language Model settings."""
 
     model_name: str = "gemini-2.5-flash"
+    provider: LLMProvider = "auto"
     temperature: float = 0
     max_concurrent_requests: int = 10
     requests_per_minute: int = 50
     max_retries: int = 3
     retry_base_delay: float = 2.0
     enrichment_batch_size: int = 5
+    request_timeout_seconds: float = 30.0
+    enrichment_timeout_seconds: float = 180.0
 
     def __post_init__(self) -> None:
         """Override with environment variables if set."""
         self.model_name = os.getenv("LLM_MODEL", self.model_name)
+        provider = os.getenv("LLM_PROVIDER", self.provider)
+        allowed_providers = {
+            "auto",
+            "google",
+            "nvidia",
+            "ollama",
+            "openai",
+            "azure",
+            "openai_compatible",
+        }
+        if provider not in allowed_providers:
+            field_name = "LLM_PROVIDER"
+            requirement = (
+                f"must be one of {', '.join(sorted(allowed_providers))}"
+            )
+            raise InvalidLLMConfigError(
+                field_name,
+                requirement,
+            )
+        self.provider = cast("LLMProvider", provider)
         env_temp = os.getenv("LLM_TEMPERATURE", self.temperature)
         self.temperature = float(env_temp)
         env_max = os.getenv(
@@ -84,6 +123,47 @@ class LLMConfig:
             "ENRICHMENT_BATCH_SIZE", self.enrichment_batch_size
         )
         self.enrichment_batch_size = int(env_batch)
+        self.request_timeout_seconds = float(
+            os.getenv(
+                "LLM_REQUEST_TIMEOUT_SECONDS", self.request_timeout_seconds
+            )
+        )
+        self.enrichment_timeout_seconds = float(
+            os.getenv(
+                "ENRICHMENT_TIMEOUT_SECONDS", self.enrichment_timeout_seconds
+            )
+        )
+        positive_fields = (
+            ("max_concurrent_requests", "MAX_CONCURRENT_REQUESTS"),
+            ("requests_per_minute", "LLM_RPM"),
+            ("max_retries", "LLM_MAX_RETRIES"),
+            ("enrichment_batch_size", "ENRICHMENT_BATCH_SIZE"),
+        )
+        for name, env_name in positive_fields:
+            if getattr(self, name) <= 0:
+                raise InvalidLLMConfigError(env_name, "must be positive")
+        for name in ("request_timeout_seconds", "enrichment_timeout_seconds"):
+            value = getattr(self, name)
+            if not math.isfinite(value) or value <= 0:
+                env_name = (
+                    "LLM_REQUEST_TIMEOUT_SECONDS"
+                    if name == "request_timeout_seconds"
+                    else "ENRICHMENT_TIMEOUT_SECONDS"
+                )
+                raise InvalidLLMConfigError(
+                    env_name, "must be positive and finite"
+                )
+        if (
+            not math.isfinite(self.retry_base_delay)
+            or self.retry_base_delay < 0
+        ):
+            field_name = "LLM_RETRY_BASE_DELAY"
+            requirement = "must be nonnegative and finite"
+            raise InvalidLLMConfigError(field_name, requirement)
+        if not math.isfinite(self.temperature) or self.temperature < 0:
+            field_name = "LLM_TEMPERATURE"
+            requirement = "must be nonnegative and finite"
+            raise InvalidLLMConfigError(field_name, requirement)
 
 
 @dataclass

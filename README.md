@@ -139,6 +139,31 @@ uv sync
 uv run --env-file=".env" src/pipeline.py
 ```
 
+### Provider e recuperação do enriquecimento
+
+`LLM_PROVIDER` seleciona o provider independentemente de `LLM_MODEL`.
+Os valores aceitos são `google`, `nvidia`, `ollama`, `openai`, `azure`,
+`openai_compatible` e `auto`. O default `auto` preserva a escolha pelo nome
+do modelo. Para usar um modelo Llama hospedado pela NVIDIA, por exemplo,
+defina `LLM_PROVIDER=nvidia` e o identificador em `LLM_MODEL`.
+
+Para endpoints compatíveis com OpenAI, use `LLM_PROVIDER=openai_compatible`,
+`OPENAI_BASE_URL` e `OPENAI_API_KEY`.
+
+No enriquecimento híbrido, itens válidos são aplicados assim que chegam.
+Itens inválidos, ausentes ou com IDs duplicados seguem para recuperação
+individual enquanto os demais lotes continuam. Todas as chamadas compartilham
+`MAX_CONCURRENT_REQUESTS` e `LLM_RPM`; o backoff não ocupa uma chamada ativa.
+`LLM_MAX_RETRIES=3` permite três tentativas totais por questão, incluindo a
+chamada inicial. As tentativas adicionais usam `LLM_RETRY_BASE_DELAY` com
+backoff exponencial.
+
+`LLM_REQUEST_TIMEOUT_SECONDS=30` limita cada chamada de enriquecimento e
+`ENRICHMENT_TIMEOUT_SECONDS=180` limita a etapa inteira, incluindo filas e
+retries. A resposta final aguarda as recuperações até esse prazo; depois,
+preserva os resultados aceitos e os dados anteriores dos itens pendentes.
+O fallback estrutural dentro do DLA continua síncrono.
+
 ## Execução do Pipeline
 
 Com Docker Compose, a API fica disponível em `http://localhost:8001`.
