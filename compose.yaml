@@ -28,3 +28,9 @@ services:
 
         - action: rebuild
           path: ./uv.lock
+    networks:
+        - questio-net
+    
+networks:
+  questio-net:
+    external: true
