@@ -109,6 +109,7 @@ async def pipeline_settings() -> dict[str, dict]:
         "api": {
             "allowed_origins": CONFIG.api.allowed_origins,
         },
+        "pipeline": {"mode": CONFIG.pipeline.mode},
         "llm": {
             "model_name": CONFIG.llm.model_name,
             "temperature": CONFIG.llm.temperature,
