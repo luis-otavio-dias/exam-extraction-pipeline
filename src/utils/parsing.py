@@ -1,6 +1,7 @@
 import re
 
-# Refined OPTION_PATTERN: requires a punctuation/tab separator OR at least 2 spaces
+# Refined OPTION_PATTERN: requires a punctuation/tab separator
+# OR at least 2 spaces
 OPTION_PATTERN = re.compile(
     r"(?:^|\n)\s*([A-E])[\)\.\-\t]\s*(.+)",
 )
@@ -15,8 +16,9 @@ CLEAN_PATTERN = re.compile(r"(?i)(\w{3,})(?:\s*\1)+")
 
 def clean_repetitive_patterns(text: str) -> str:
     """
-    Remove sequências onde o mesmo token (3+ caracteres) se repete 2+ vezes seguidas,
-    típico de marca d'água extraída como texto (ex: 'ENEM2024 ENEM2024 ENEM2024').
+    Remove sequências onde o mesmo token (3+ caracteres) se repete 2+ vezes
+    seguidas, típico de marca d'água extraída como texto
+    (ex: 'ENEM2024 ENEM2024 ENEM2024').
     Substitui a sequência inteira por uma única ocorrência.
     Aplica múltiplas passagens para remover todas as repetições encadeadas.
     Depois, remove watermarks conhecidos que sobram como única ocorrência.
@@ -33,16 +35,14 @@ def clean_repetitive_patterns(text: str) -> str:
 
 
 def _normalize_inline_options(text: str) -> str:
-    """Converte alternativas inline separadas por tabs ou no mesmo parágrafo em linhas."""
+    """Converte alternativas inline (tabs ou mesmo parágrafo) em linhas."""
     # Pattern 1: tab-separated options (A\ttext.B\ttext)
     normalized = re.sub(r"([A-E])\t", r"\n\1\t", text)
-    # Pattern 2: inline options with ) separator — only uppercase A-E to avoid false positives
-    normalized = re.sub(
-        r"\b([A-E])\)\s*", r"\n\1) ", normalized
-    )
+    # Pattern 2: inline options with ) separator — only uppercase A-E
+    # to avoid false positives
+    normalized = re.sub(r"\b([A-E])\)\s*", r"\n\1) ", normalized)
     # Collapse multiple blank lines
-    normalized = re.sub(r"\n{3,}", "\n\n", normalized)
-    return normalized
+    return re.sub(r"\n{3,}", "\n\n", normalized)
 
 
 def parse_question_content(raw_text: str) -> dict:
@@ -70,7 +70,13 @@ def parse_question_content(raw_text: str) -> dict:
                 text = opt_match.group(2).strip()
                 options[label] = text
                 current_option_label = label
-                expected_label = {"A": "B", "B": "C", "C": "D", "D": "E", "E": None}.get(label)
+                expected_label = {
+                    "A": "B",
+                    "B": "C",
+                    "C": "D",
+                    "D": "E",
+                    "E": None,
+                }.get(label)
                 continue
 
         if SOURCE_PATTERN.search(line_str):
@@ -85,6 +91,8 @@ def parse_question_content(raw_text: str) -> dict:
 
     return {
         "statement": "\n".join(statement_lines),
-        "options": [{"label": k, "text": v} for k, v in sorted(options.items())],
+        "options": [
+            {"label": k, "text": v} for k, v in sorted(options.items())
+        ],
         "sources": sources,
     }

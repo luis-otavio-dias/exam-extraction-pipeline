@@ -12,7 +12,7 @@ from config import CONFIG
 from models import ExamProfile, Question
 from prompts.loader import PromptLoader
 from utils.build_question_id import build_question_id, extract_question_number
-from utils.llm import load_llm
+from utils.llm import content_to_text, load_llm
 
 logger = logging.getLogger(__name__)
 
@@ -118,18 +118,7 @@ class QuestionProcessor:
 
                 try:
                     response = await self.llm.ainvoke(prompt)
-                    content = response.content
-
-                    if isinstance(content, list):
-                        text_parts = []
-                        for block in content:
-                            if isinstance(block, dict) and "text" in block:
-                                text_parts.append(block["text"])
-                            elif isinstance(block, str):
-                                text_parts.append(block)
-                        content = "".join(text_parts)
-                    elif not isinstance(content, str):
-                        content = str(content)
+                    content = content_to_text(response.content)
 
                     parsed = self.parser.invoke(content)
 

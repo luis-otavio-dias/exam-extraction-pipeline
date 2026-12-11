@@ -12,6 +12,8 @@ import time
 
 from models.question import Question, QuestionOption
 
+MIN_MULTIPLE_CHOICE_OPTIONS = 4
+
 
 def validate_parsed_question(
     parsed_data: dict[str, Any],
@@ -38,21 +40,23 @@ def validate_parsed_question(
     """
     q = Question.model_validate(parsed_data)
 
-    if exam_type == "multiple_choice" and len(q.options) < 4:
-        raise ValueError(
-            f"Alternativas insuficientes: {len(q.options)} encontradas."
-        )
+    if (
+        exam_type == "multiple_choice"
+        and len(q.options) < MIN_MULTIPLE_CHOICE_OPTIONS
+    ):
+        msg = f"Alternativas insuficientes: {len(q.options)} encontradas."
+        raise ValueError(msg)
 
     if exam_type == "open_ended" and len(q.options) > 0:
-        raise ValueError(
+        msg = (
             "Questão aberta com alternativas extraídas — "
             "possível falha de parsing."
         )
+        raise ValueError(msg)
 
     if q.image and not q.images:
-        raise ValueError(
-            "Questão marcada com imagem mas nenhuma imagem associada."
-        )
+        msg = "Questão marcada com imagem mas nenhuma imagem associada."
+        raise ValueError(msg)
 
     return q
 
@@ -84,12 +88,24 @@ def validate_or_fallback_llm(
         if llm_callback is not None:
             try:
                 if hasattr(llm_callback, "process_single_chunk"):
-                    return llm_callback.process_single_chunk(raw_chunk)
-                return llm_callback(raw_chunk)
+                    recovered = llm_callback.process_single_chunk(raw_chunk)
+                else:
+                    recovered = llm_callback(raw_chunk)
+
+                if "question_id" in parsed_data:
+                    recovered.question_id = parsed_data["question_id"]
+                if "sources" in parsed_data:
+                    recovered.sources = parsed_data["sources"]
+                if "image" in parsed_data:
+                    recovered.image = parsed_data["image"]
+                if "images" in parsed_data:
+                    recovered.images = parsed_data["images"]
             except Exception as llm_err:
                 return _mark_needs_review(
                     parsed_data, [str(err), str(llm_err)]
                 )
+            else:
+                return recovered
         return _mark_needs_review(parsed_data, [str(err)])
 
 
@@ -118,7 +134,7 @@ class LLMStub:
     def __init__(self, delay: float = 0.01) -> None:
         self.delay = delay
 
-    def process_single_chunk(self, raw_chunk: str) -> Question:
+    def process_single_chunk(self, raw_chunk: str) -> Question:  # noqa: ARG002
         time.sleep(self.delay)
         return Question(
             question_id="stub_recovered",

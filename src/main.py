@@ -37,7 +37,7 @@ app.add_middleware(
 async def _unhandled_exception_handler(
     _request: Request, exc: Exception
 ) -> JSONResponse:
-    logger.exception("Unhandled exception")
+    logger.error("Unhandled exception", exc_info=exc)
     body = ProcessingResponse(
         status="error",
         error_message=str(exc),
@@ -59,4 +59,4 @@ def health_check() -> dict[str, str]:
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("main:app", host="0.0.0.0", port=8001, reload=True)
+    uvicorn.run("main:app", host="0.0.0.0", port=8001, reload=True)  # noqa: S104

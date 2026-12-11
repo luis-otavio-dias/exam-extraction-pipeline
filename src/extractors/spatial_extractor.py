@@ -100,7 +100,7 @@ class SpatialExamExtractor:
         self,
         pdf_path: Path,
         output_dir: Path | None = None,
-        answer_key_text: str | None = None,
+        answer_key_text: str | None = None,  # noqa: ARG002
         exam_profile: ExamProfile | None = None,
     ) -> Exam:
         """Extract the spatial layout of exam questions from a PDF file.

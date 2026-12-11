@@ -27,7 +27,7 @@ def parse_answer_key(text: str) -> dict[int, str]:
 
     patterns = [
         # "01 - A" or "1 - B" or "01-A"
-        r"(?:^|\s)(\d{1,3})\s*[-–—]\s*([A-Ea-e])(?:\s|$|[,;])",
+        r"(?:^|\s)(\d{1,3})\s*[-\u2013\u2014]\s*([A-Ea-e])(?:\s|$|[,;])",
         # "01. A" or "1. B"
         r"(?:^|\s)(\d{1,3})\.\s*([A-Ea-e])(?:\s|$|[,;])",
         # "01) A" or "1) B"
@@ -35,7 +35,10 @@ def parse_answer_key(text: str) -> dict[int, str]:
         # "Q01: A" or "Q1: B" or "Q.01: A"
         r"[Qq]\.?\s*(\d{1,3})\s*[:=]\s*([A-Ea-e])(?:\s|$|[,;])",
         # "QUESTÃO 01 A" or "Questao 1 B"
-        r"[Qq]uest[ãa]o\s*(\d{1,3})\s*[:=\-–—]?\s*([A-Ea-e])(?:\s|$|[,;])",
+        (
+            r"[Qq]uest[ãa]o\s*(\d{1,3})\s*[:=\-\u2013\u2014]?\s*([A-Ea-e])"
+            r"(?:\s|$|[,;])"
+        ),
         # Simple "01 A" (two tokens separated by space)
         r"(?:^|\n)\s*(\d{1,3})\s+([A-Ea-e])(?:\s|$|\n)",
     ]
@@ -58,7 +61,8 @@ def apply_answer_key(
     """Apply answer key mappings to a list of Question objects.
 
     Args:
-        questions: List of Question objects (with question_id or question fields).
+        questions: List of Question objects (with question_id or
+            question fields).
         answer_map: Mapping from question number to correct option letter.
 
     Returns:

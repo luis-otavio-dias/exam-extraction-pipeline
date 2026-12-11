@@ -17,6 +17,9 @@ def _normalize_text(text: str) -> str:
     return re.sub(r"_+", "_", text).strip("_")
 
 
+TWO_COLUMNS = 2
+MIN_PAGES_FOR_HEADER_DETECTION = 3
+
 ANCHOR_PATTERN = re.compile(
     r"^\s*quest[aã]o\s*n?[o°.]?\s*\d{1,3}\b",
     re.IGNORECASE,
@@ -25,8 +28,8 @@ ANCHOR_PATTERN = re.compile(
 
 def find_question_anchors(blocks: list[dict]) -> list[dict]:
     """
-    Returns, in reading order, the blocks that are question titles (e.g. 'QUESTÃO 01'),
-    along with their bbox and extracted question number.
+    Returns, in reading order, the blocks that are question titles
+    (e.g. 'QUESTÃO 01'), along with their bbox and extracted question number.
     """
     anchors = []
     for b in blocks:
@@ -56,29 +59,31 @@ def segment_questions(
     column_count: int,
 ) -> list[dict]:
     """
-    Segments the page blocks into individual questions based on anchor Y-positions.
+    Segments the page blocks into individual questions based on anchor
+    Y-positions.
     Returns a list of dictionaries, each containing:
       - "number": question number
       - "bbox": (x0, y0, x1, y1) bounding box of the question
       - "blocks": list of blocks belonging to this question
     """
     mid_x = page_width / 2.0
+    is_two_columns = column_count == TWO_COLUMNS
     questions = []
 
     # Sort anchors by reading order
     sorted_anchors = sorted(
         anchors,
         key=lambda a: (
-            a["bbox"][0] >= mid_x if column_count == 2 else 0,
+            a["bbox"][0] >= mid_x if is_two_columns else 0,
             a["bbox"][1],
         ),
     )
 
     for idx, anchor in enumerate(sorted_anchors):
-        ax0, ay0, ax1, ay1 = anchor["bbox"]
+        ax0, ay0, ax1, _ = anchor["bbox"]
         anchor_center_x = (ax0 + ax1) / 2.0
 
-        if column_count == 2:
+        if is_two_columns:
             is_right = anchor_center_x >= mid_x
             x0_bound = mid_x if is_right else 0.0
             x1_bound = page_width if is_right else mid_x
@@ -90,11 +95,9 @@ def segment_questions(
         # Find the next anchor in the SAME column
         next_anchor_y = page_height
         for other_anchor in sorted_anchors[idx + 1 :]:
-            o_x0, o_y0, o_x1, o_y1 = other_anchor["bbox"]
+            o_x0, o_y0, o_x1, _ = other_anchor["bbox"]
             o_center_x = (o_x0 + o_x1) / 2.0
-            other_is_right = (
-                o_center_x >= mid_x if column_count == 2 else False
-            )
+            other_is_right = is_two_columns and o_center_x >= mid_x
             if other_is_right == is_right:
                 next_anchor_y = o_y0
                 break
@@ -109,9 +112,11 @@ def segment_questions(
             b_center_x = (bx0 + bx1) / 2.0
             b_center_y = (by0 + by1) / 2.0
 
-            if q_bbox[1] <= b_center_y < q_bbox[3]:
-                if q_bbox[0] <= b_center_x < q_bbox[2]:
-                    q_blocks.append(b)
+            if (
+                q_bbox[1] <= b_center_y < q_bbox[3]
+                and q_bbox[0] <= b_center_x < q_bbox[2]
+            ):
+                q_blocks.append(b)
 
         questions.append(
             {
@@ -130,11 +135,12 @@ def detect_header_footer_bounds(
     fallback_bottom_pct: float = 0.08,
 ) -> tuple[float, float]:
     """
-    Detects the Y boundaries of headers and footers by comparing repeated text across pages.
+    Detects the Y boundaries of headers and footers by comparing repeated
+    text across pages.
     Returns (y_min_content, y_max_content) in absolute page coordinates.
     Falls back to a fixed percentage if the document has fewer than 3 pages.
     """
-    if doc.page_count < 3:
+    if doc.page_count < MIN_PAGES_FOR_HEADER_DETECTION:
         rect = doc[0].rect
         return rect.height * fallback_top_pct, rect.height * (
             1.0 - fallback_bottom_pct
@@ -158,7 +164,8 @@ def detect_header_footer_bounds(
             key = _normalize_text(text)
             text_by_position.setdefault(key, []).append(b["bbox"][1])
 
-    # Text that repeats on almost all pages (>= 80%) at the same Y coordinate is header/footer
+    # Text that repeats on almost all pages (>= 80%) at the same Y coordinate
+    # is header/footer
     repeated_y = [
         sum(ys) / len(ys)
         for ys in text_by_position.values()
@@ -186,7 +193,8 @@ def get_useful_page_blocks(
     page: fitz.Page, y_min: float, y_max: float
 ) -> list[dict]:
     """
-    Returns text/image blocks that are within the useful vertical bounds (y_min to y_max).
+    Returns text/image blocks that are within the useful vertical bounds
+    (y_min to y_max).
     Uses center Y for both bounds to avoid discarding valid blocks whose edges
     extend slightly into header/footer zones (e.g. long option text blocks).
     """
@@ -214,10 +222,11 @@ def detect_column_count(
     blocks: list[dict], page_width: float, min_density_ratio: float = 0.15
 ) -> int:
     """
-    Decides if the page is single-column (1) or double-column (2) based on the text area
-    ratio on the right half of the page. Blocks that span both halves (full-width)
-    are excluded from the left/right classification to avoid false positives on
-    single-column layouts where full-width blocks have center_x near the midpoint.
+    Decides if the page is single-column (1) or double-column (2) based on
+    the text area ratio on the right half of the page. Blocks that span both
+    halves (full-width) are excluded from the left/right classification to
+    avoid false positives on single-column layouts where full-width blocks
+    have center_x near the midpoint.
     """
     mid_x = page_width / 2.0
     left_area = 0.0

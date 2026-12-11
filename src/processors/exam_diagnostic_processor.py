@@ -14,7 +14,7 @@ from config import CONFIG
 from extractors.text_extractor import PDFTextExtractor
 from models.exam import ExamProfile
 from prompts.loader import PromptLoader
-from utils.llm import load_llm
+from utils.llm import content_to_text, load_llm
 
 logger = logging.getLogger(__name__)
 
@@ -95,18 +95,7 @@ class ExamDiagnosticProcessor:
 
                 try:
                     response = await self.llm.ainvoke(prompt)
-                    content = response.content
-
-                    if isinstance(content, list):
-                        text_parts = []
-                        for block in content:
-                            if isinstance(block, dict) and "text" in block:
-                                text_parts.append(block["text"])
-                            elif isinstance(block, str):
-                                text_parts.append(block)
-                        content = "".join(text_parts)
-                    elif not isinstance(content, str):
-                        content = str(content)
+                    content = content_to_text(response.content)
 
                     parsed = self.parser.invoke(content)
                     return ExamProfile.model_validate(parsed)
