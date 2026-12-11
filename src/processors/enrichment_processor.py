@@ -3,12 +3,13 @@
 import asyncio
 import json
 import logging
-from asyncio import Semaphore
+from collections import Counter
+from typing import NotRequired, TypedDict
 
 from aiolimiter import AsyncLimiter
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.output_parsers import JsonOutputParser
-from pydantic import ValidationError
+from pydantic import BaseModel, OnErrorOmit, TypeAdapter
 
 from config import CONFIG
 from models.question import (
@@ -28,13 +29,39 @@ _ANSWER_INFERENCE_INSTRUCTIONS = """3. "correct_option":
      reasonable confidence."""
 
 
-class EnrichmentProcessor:
-    """Enriches extracted questions with LLM-classified metadata.
+class EnrichmentInput(TypedDict):
+    question_id: str
+    statement: str
+    passage_text: str
+    options: NotRequired[list[str]]
 
-    Uses batched LLM calls to classify area, topic, and language for
-    each question. Optionally infers correct_option when no answer key
-    was provided.
-    """
+
+class _EnrichmentReference(BaseModel):
+    question_id: str
+
+
+class _EnrichmentReferences(BaseModel):
+    questions: list[OnErrorOmit[_EnrichmentReference]]
+
+
+class _EnrichmentResponse(BaseModel):
+    questions: list[OnErrorOmit[QuestionEnrichment]]
+
+
+_REFERENCES = TypeAdapter(
+    _EnrichmentReferences
+    | list[OnErrorOmit[_EnrichmentReference]]
+    | _EnrichmentReference
+)
+_RESPONSE = TypeAdapter(
+    _EnrichmentResponse
+    | list[OnErrorOmit[QuestionEnrichment]]
+    | QuestionEnrichment
+)
+
+
+class EnrichmentProcessor:
+    """Enrich questions concurrently, recovering only unresolved items."""
 
     def __init__(
         self,
@@ -42,43 +69,42 @@ class EnrichmentProcessor:
         requests_per_minute: int | None = None,
         max_concurrent_requests: int | None = None,
     ) -> None:
-        self.llm: BaseChatModel = llm or load_llm(
+        self.llm = llm or load_llm(
             model_name=CONFIG.llm.model_name,
             temperature=CONFIG.llm.temperature,
+            max_retries=0,
         )
         self.parser = JsonOutputParser(pydantic_object=QuestionBatchEnrichment)
         self.prompt = PromptLoader()
         self.batch_size = CONFIG.llm.enrichment_batch_size
-
-        rpm = requests_per_minute or CONFIG.llm.requests_per_minute
-        concurrency = max_concurrent_requests or min(
-            CONFIG.llm.max_concurrent_requests, rpm
+        rpm = (
+            CONFIG.llm.requests_per_minute
+            if requests_per_minute is None
+            else requests_per_minute
         )
-
-        self.semaphore = Semaphore(concurrency)
+        concurrency = (
+            min(CONFIG.llm.max_concurrent_requests, rpm)
+            if max_concurrent_requests is None
+            else max_concurrent_requests
+        )
+        if rpm <= 0 or concurrency <= 0:
+            msg = "Request rate and concurrency must be positive"
+            raise ValueError(msg)
+        self.semaphore = asyncio.Semaphore(concurrency)
         self.rate_limiter = AsyncLimiter(max_rate=rpm, time_period=60)
         self.max_retries = CONFIG.llm.max_retries
         self.retry_base_delay = CONFIG.llm.retry_base_delay
+        self.request_timeout = CONFIG.llm.request_timeout_seconds
+        self.enrichment_timeout = CONFIG.llm.enrichment_timeout_seconds
 
     async def enrich(
         self,
         questions: list[Question],
+        *,
         has_answer_key: bool,
         prompt_path: str = "enrichment/v1.md",
     ) -> list[Question]:
-        """Enrich questions with LLM-classified metadata in batches.
-
-        Args:
-            questions: List of Question objects to enrich.
-            has_answer_key: Whether an answer key was provided.
-                When False, the LLM will also attempt to infer
-                correct_option.
-            prompt_path: Relative path to the prompt template.
-
-        Returns:
-            The same list of Question objects with metadata populated
-            for successfully enriched questions.
-        """
+        """Apply accepted items immediately; await recovery at completion."""
         if not questions:
             return questions
 
@@ -86,178 +112,236 @@ class EnrichmentProcessor:
             questions[i : i + self.batch_size]
             for i in range(0, len(questions), self.batch_size)
         ]
-
+        tasks: set[asyncio.Task[None]] = set()
         logger.info(
             "Enriching %d questions in %d batches (batch_size=%d).",
             len(questions),
             len(batches),
             self.batch_size,
         )
-
-        all_enrichments: list[QuestionEnrichment] = []
-
-        for batch_idx, batch in enumerate(batches, start=1):
-            result = await self._process_batch(
-                batch, has_answer_key, prompt_path
+        try:
+            async with asyncio.timeout(self.enrichment_timeout):
+                for batch in batches:
+                    tasks.add(
+                        asyncio.create_task(
+                            self._process_batch(
+                                batch,
+                                tasks,
+                                has_answer_key=has_answer_key,
+                                prompt_path=prompt_path,
+                            )
+                        )
+                    )
+                while tasks:
+                    completed, _ = await asyncio.wait(
+                        tasks, return_when=asyncio.FIRST_COMPLETED
+                    )
+                    tasks.difference_update(completed)
+                    for task in completed:
+                        task.result()
+        except TimeoutError:
+            logger.warning(
+                "Enrichment deadline exceeded; preserving accepted results."
             )
-            if result is not None:
-                all_enrichments.extend(result.questions)
-                logger.info(
-                    "Batch %d/%d: enriched %d questions.",
-                    batch_idx,
-                    len(batches),
-                    len(result.questions),
-                )
-            else:
-                logger.warning(
-                    "Batch %d/%d: enrichment failed after %d retries. "
-                    "%d questions will have no metadata.",
-                    batch_idx,
-                    len(batches),
-                    self.max_retries,
-                    len(batch),
-                )
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
-        self._apply_enrichment(questions, all_enrichments, has_answer_key)
-
-        enriched_count = sum(1 for q in questions if q.metadata is not None)
-        logger.info(
-            "Enrichment complete: %d/%d questions enriched.",
-            enriched_count,
-            len(questions),
-        )
-
+        logger.info("Enrichment complete for %d questions.", len(questions))
         return questions
 
     async def _process_batch(
         self,
         batch: list[Question],
+        tasks: set[asyncio.Task[None]],
+        *,
         has_answer_key: bool,
         prompt_path: str,
-    ) -> QuestionBatchEnrichment | None:
-        """Process a single batch with retry and backoff."""
-        payload = [
-            self._build_enrichment_input(q, has_answer_key) for q in batch
-        ]
-        questions_payload = json.dumps(payload, ensure_ascii=False)
+    ) -> None:
+        valid = await self._request_enrichment(
+            batch,
+            has_answer_key=has_answer_key,
+            prompt_path=prompt_path,
+            attempt=1,
+        )
+        self._apply_enrichment(batch, valid, has_answer_key=has_answer_key)
+        accepted = {item.question_id for item in valid}
+        for question in batch:
+            if question.question_id in accepted:
+                continue
+            if not question.question_id or self.max_retries == 1:
+                logger.warning(
+                    "Enrichment unresolved for question_id=%r "
+                    "after 1 attempt.",
+                    question.question_id,
+                )
+                continue
+            tasks.add(
+                asyncio.create_task(
+                    self._recover_question(
+                        question,
+                        has_answer_key=has_answer_key,
+                        prompt_path=prompt_path,
+                    )
+                )
+            )
 
+    async def _recover_question(
+        self,
+        question: Question,
+        *,
+        has_answer_key: bool,
+        prompt_path: str,
+    ) -> None:
+        for attempt in range(2, self.max_retries + 1):
+            await asyncio.sleep(self.retry_base_delay * (2 ** (attempt - 2)))
+            valid = await self._request_enrichment(
+                [question],
+                has_answer_key=has_answer_key,
+                prompt_path=prompt_path,
+                attempt=attempt,
+            )
+            if valid:
+                self._apply_enrichment(
+                    [question], valid, has_answer_key=has_answer_key
+                )
+                return
+        logger.warning(
+            "Enrichment unresolved for question_id=%s after %d attempts.",
+            question.question_id,
+            self.max_retries,
+        )
+
+    async def _request_enrichment(
+        self,
+        batch: list[Question],
+        *,
+        has_answer_key: bool,
+        prompt_path: str,
+        attempt: int,
+    ) -> list[QuestionEnrichment]:
+        expected = {question.question_id for question in batch}
+        try:
+            prompt = await self._render_prompt(
+                batch, has_answer_key=has_answer_key, prompt_path=prompt_path
+            )
+            content = await self._ainvoke_llm(prompt)
+            valid = self._parse_enrichments(content, expected)
+        except Exception as error:
+            logger.warning(
+                "Enrichment attempt %d/%d failed for question_ids=%s: %s",
+                attempt,
+                self.max_retries,
+                sorted(expected),
+                type(error).__name__,
+            )
+            return []
+        missing = expected - {item.question_id for item in valid}
+        if missing:
+            logger.warning(
+                "Enrichment attempt %d/%d returned invalid or missing "
+                "items for question_ids=%s.",
+                attempt,
+                self.max_retries,
+                sorted(missing),
+            )
+        return valid
+
+    @staticmethod
+    def _parse_enrichments(
+        content: str, expected: set[str]
+    ) -> list[QuestionEnrichment]:
+        content = content.strip()
+        if content.startswith("```") and content.endswith("```"):
+            content = content.split("\n", 1)[1].rsplit("```", 1)[0]
+        references = _REFERENCES.validate_json(content)
+        if isinstance(references, _EnrichmentReferences):
+            raw_references = references.questions
+        elif isinstance(references, _EnrichmentReference):
+            raw_references = [references]
+        else:
+            raw_references = references
+        counts = Counter(item.question_id for item in raw_references)
+        response = _RESPONSE.validate_json(content)
+        if isinstance(response, _EnrichmentResponse):
+            items = response.questions
+        elif isinstance(response, QuestionEnrichment):
+            items = [response]
+        else:
+            items = response
+        return [
+            item
+            for item in items
+            if item.question_id in expected and counts[item.question_id] == 1
+        ]
+
+    async def _render_prompt(
+        self,
+        batch: list[Question],
+        *,
+        has_answer_key: bool,
+        prompt_path: str,
+    ) -> str:
+        payload = [
+            self._build_enrichment_input(
+                question, has_answer_key=has_answer_key
+            )
+            for question in batch
+        ]
         include_answer_inference = (
             "" if has_answer_key else _ANSWER_INFERENCE_INSTRUCTIONS
         )
-
-        prompt = await self.prompt.async_load(
+        return await self.prompt.async_load(
             prompt_path=prompt_path,
-            questions_payload=questions_payload,
+            questions_payload=json.dumps(payload, ensure_ascii=False),
             include_answer_inference=include_answer_inference,
             format_instructions=self.parser.get_format_instructions(),
         )
 
-        for attempt in range(1, self.max_retries + 1):
-            async with self.rate_limiter, self.semaphore:
-                content = None
-
-                try:
-                    response = await self.llm.ainvoke(prompt)
-                    content = response.content
-
-                    if isinstance(content, list):
-                        text_parts = []
-                        for block in content:
-                            if isinstance(block, dict) and "text" in block:
-                                text_parts.append(block["text"])
-                            elif isinstance(block, str):
-                                text_parts.append(block)
-                        content = "".join(text_parts)
-                    elif not isinstance(content, str):
-                        content = str(content)
-
-                    parsed = self.parser.invoke(content)
-
-                    if isinstance(parsed, list):
-                        parsed = {"questions": parsed}
-                    elif (
-                        isinstance(parsed, dict)
-                        and "questions" not in parsed
-                    ):
-                        parsed = {"questions": [parsed]}
-
-                    return QuestionBatchEnrichment.model_validate(parsed)
-
-                except (ValidationError, Exception) as e:
-                    is_validation_error = isinstance(e, ValidationError)
-                    error_type = (
-                        "ValidationError"
-                        if is_validation_error
-                        else "Exception"
-                    )
-
-                    if attempt < self.max_retries:
-                        delay = self.retry_base_delay * (2 ** (attempt - 1))
-                        logger.warning(
-                            "[Batch attempt %d/%d] %s: %s. "
-                            "Retrying in %.1fs...",
-                            attempt,
-                            self.max_retries,
-                            error_type,
-                            e,
-                            delay,
-                        )
-                        await asyncio.sleep(delay)
-                    else:
-                        logger.exception(
-                            "[Batch attempt %d/%d]: %s. Giving up.",
-                            attempt,
-                            self.max_retries,
-                            error_type,
-                        )
-                        if content:
-                            logger.debug(
-                                "LLM Response Content: %s",
-                                content[:500],
-                            )
-                        return None
-        return None
+    async def _ainvoke_llm(self, prompt: str) -> str:
+        async with self.semaphore, self.rate_limiter:
+            async with asyncio.timeout(self.request_timeout):
+                response = await self.llm.ainvoke(prompt)
+            content = response.content
+            if isinstance(content, str):
+                return content
+            text_parts: list[str] = []
+            for block in content:
+                if isinstance(block, str):
+                    text_parts.append(block)
+                elif isinstance(block.get("text"), str):
+                    text_parts.append(block["text"])
+            return "".join(text_parts)
 
     @staticmethod
     def _build_enrichment_input(
-        question: Question,
-        has_answer_key: bool,
-    ) -> dict:
-        """Build the minimal payload sent to the LLM for enrichment.
-
-        Includes only fields relevant for metadata classification and,
-        when applicable, correct option inference. Omits sources, images,
-        and image which have no bearing on these tasks.
-        """
-        payload: dict = {
+        question: Question, *, has_answer_key: bool
+    ) -> EnrichmentInput:
+        payload: EnrichmentInput = {
             "question_id": question.question_id,
             "statement": question.statement,
             "passage_text": question.passage_text,
         }
-
         if not has_answer_key:
             payload["options"] = [
-                f"{opt.label}) {opt.text}" for opt in question.options
+                f"{option.label}) {option.text}" for option in question.options
             ]
-
         return payload
 
     @staticmethod
     def _apply_enrichment(
         questions: list[Question],
         enrichments: list[QuestionEnrichment],
+        *,
         has_answer_key: bool,
     ) -> None:
-        """Merge enrichment results back into the original questions."""
-        enrichment_map = {e.question_id: e for e in enrichments}
-
+        enrichment_map = {item.question_id: item for item in enrichments}
         for question in questions:
             enrichment = enrichment_map.get(question.question_id)
             if enrichment is None:
                 continue
-
             question.metadata = enrichment.metadata
-
             if (
                 not has_answer_key
                 and enrichment.correct_option

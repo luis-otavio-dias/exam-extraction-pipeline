@@ -176,7 +176,9 @@ class QuestionEnrichment(BaseModel):
     """
 
     question_id: str = Field(
-        ..., description="Unique identifier for the question"
+        ...,
+        min_length=1,
+        description="Unique identifier for the question",
     )
     metadata: QuestionMetadata = Field(
         ..., description="Question metadata (area, topic, language)"
